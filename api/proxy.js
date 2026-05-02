@@ -13,30 +13,28 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: 'Only Netlify API allowed' });
   }
 
-  const headers = { 'Content-Type': req.headers['content-type'] || 'application/json' };
-  if (req.headers['authorization']) headers['Authorization'] = req.headers['authorization'];
+  try {
+    const headers = {};
+    if (req.headers['authorization']) headers['Authorization'] = req.headers['authorization'];
+    if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type'];
 
-  let body = undefined;
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    if (req.headers['content-type'] === 'application/zip') {
+    let body = undefined;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
       const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
+      for await (const chunk of req) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
       body = Buffer.concat(chunks);
-    } else {
-      body = JSON.stringify(req.body);
     }
-  }
 
-  const upstream = await fetch(target, { method: req.method, headers, body });
-  const ct = upstream.headers.get('content-type') || '';
-  res.status(upstream.status);
-  if (ct.includes('application/json')) {
-    const data = await upstream.json();
-    res.json(data);
-  } else {
+    const upstream = await fetch(target, { method: req.method, headers, body });
+    const ct = upstream.headers.get('content-type') || '';
+    res.status(upstream.status);
+    res.setHeader('Content-Type', ct || 'application/json');
+
     const buf = await upstream.arrayBuffer();
     res.send(Buffer.from(buf));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 }
 
-export const config = { api: { bodyParser: false } };
+export const config = { api: { bodyParser: false, sizeLimit: '10mb' } };
